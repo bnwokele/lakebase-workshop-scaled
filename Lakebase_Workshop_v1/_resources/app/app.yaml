@@ -1,0 +1,8 @@
+command: ["python", "app.py"]
+env:
+  - name: LAKEBASE_ENDPOINT
+    value: "projects/<project>/branches/production/endpoints/primary"   # written by deploy_app()
+  - name: LAKEBASE_DATABASE
+    value: "databricks_postgres"
+  - name: PG_SCHEMA
+    value: "shop"

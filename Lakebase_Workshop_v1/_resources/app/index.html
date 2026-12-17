@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Shop operations</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Mono&display=swap" rel="stylesheet">
+<style>
+:root { --lava:#FF3621; --navy:#0B2026; --oat:#EEEDE9; --oat-l:#F9F7F4; --txt2:#5F6B6E; --ok:#00A972; --warn:#B36B00; --err:#E5231F; }
+* { box-sizing:border-box; } body { margin:0; font-family:"DM Sans",system-ui,sans-serif; color:var(--navy); background:var(--oat-l); font-size:14px; }
+header { background:var(--navy); color:#fff; padding:12px 24px; display:flex; align-items:center; gap:24px; }
+header b { font-size:16px; } nav { display:flex; gap:4px; margin-left:auto; }
+nav button { background:transparent; color:rgba(255,255,255,.7); border:none; font:inherit; padding:6px 14px; border-radius:4px; cursor:pointer; }
+nav button.on { background:rgba(255,255,255,.12); color:#fff; }
+.kpis { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; padding:16px 24px 0; }
+.kpi { background:#fff; border:1px solid var(--oat); border-radius:8px; padding:12px 14px; }
+.kpi .v { font-size:22px; font-weight:700; font-family:"DM Mono",monospace; } .kpi .l { font-size:11px; color:var(--txt2); text-transform:uppercase; letter-spacing:.05em; }
+main { padding:16px 24px; } .tab { display:none; } .tab.on { display:block; }
+.card { background:#fff; border:1px solid var(--oat); border-radius:8px; margin-bottom:16px; overflow:hidden; }
+.card h3 { margin:0; padding:12px 16px; font-size:14px; border-bottom:1px solid var(--oat); }
+form { display:flex; gap:8px; padding:12px 16px; flex-wrap:wrap; align-items:center; border-bottom:1px solid var(--oat); background:var(--oat-l); }
+select, input { font:inherit; padding:6px 8px; border:1px solid var(--oat); border-radius:4px; background:#fff; }
+button.b { background:var(--lava); color:#fff; border:none; border-radius:4px; padding:6px 14px; font:inherit; font-weight:600; cursor:pointer; }
+button.s { background:#fff; color:var(--navy); border:1px solid var(--oat); border-radius:4px; padding:3px 10px; font:inherit; font-size:12px; cursor:pointer; }
+button.s:hover { border-color:var(--navy); }
+table { width:100%; border-collapse:collapse; font-size:13px; } th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--txt2); padding:8px 16px; border-bottom:1px solid var(--oat); }
+td { padding:7px 16px; border-bottom:1px solid var(--oat-l); } .mono { font-family:"DM Mono",monospace; }
+.pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:11px; font-weight:600; background:var(--oat); }
+.pill.placed, .pill.requested { background:rgba(242,150,13,.14); color:var(--warn); } .pill.delivered, .pill.received, .pill.refunded { background:rgba(0,169,114,.12); color:var(--ok); }
+.pill.cancelled { background:rgba(229,35,31,.1); color:var(--err); } .low td { background:rgba(229,35,31,.04); }
+#notice { position:sticky; top:0; z-index:10; margin:12px 24px 0; padding:12px 16px; border-radius:8px; font-weight:600;
+  display:none; align-items:center; gap:10px; box-shadow:0 4px 14px rgba(11,32,38,.12); }
+#notice.ok { display:flex; background:#E6F6F0; color:#006B48; border:1px solid rgba(0,169,114,.4); }
+#notice.err { display:flex; background:#FDECEC; color:#B3150F; border:1px solid rgba(229,35,31,.4); }
+#notice .x { margin-left:auto; cursor:pointer; opacity:.6; font-weight:400; } #notice .sub { font-weight:400; opacity:.85; }
+@keyframes flash { 0%, 60% { background:rgba(242,184,75,.35); } 100% { background:transparent; } }
+tr.flash td { animation:flash 2.5s ease-out; }
+</style></head>
+<body>
+<header><b>Shop operations</b><span style="opacity:.6">orders &amp; inventory on Lakebase</span>
+  <nav><button data-t="orders" class="on">Orders</button><button data-t="inventory">Inventory</button><button data-t="returns">Returns</button></nav></header>
+<div class="kpis" id="kpis"></div>
+<div id="notice"><span class="msg"></span><span class="x" title="dismiss">✕</span></div>
+<main>
+<div class="tab on" id="orders">
+  <div class="card"><h3>New order</h3>
+    <form id="fo"><select id="oc"></select><select id="op"></select><input id="oq" type="number" min="1" value="1" style="width:70px"><button class="b">Place order</button></form></div>
+  <div class="card"><h3>Latest orders</h3><table id="to"></table></div>
+</div>
+<div class="tab" id="inventory">
+  <div class="card"><h3>Stock <span style="font-weight:400;color:var(--txt2)">(red: at or below the reorder point)</span></h3><table id="ti"></table></div>
+  <div class="card"><h3>Restock orders</h3><table id="tr"></table></div>
+</div>
+<div class="tab" id="returns">
+  <div class="card"><h3>New return</h3>
+    <form id="fr"><select id="ro"><option value="">pick a delivered order</option></select><select id="rs"><option value="">then an item</option></select>
+      <input id="rq" type="number" min="1" value="1" style="width:70px">
+      <select id="rr"><option>damaged</option><option>wrong_item</option><option>not_needed</option><option>other</option></select><button class="b">Create return</button></form></div>
+  <div class="card"><h3>Returns</h3><table id="tt"></table></div>
+</div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money = (v) => '$' + Number(v).toLocaleString(undefined, {minimumFractionDigits: 0, maximumFractionDigits: 0});
+async function api(p, body) {
+  const r = await fetch(p, body !== undefined ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {});
+  const j = await r.json().catch(() => ({error: r.statusText})); if (!r.ok) throw new Error(j.error || r.statusText); return j;
+}
+// Feedback: a banner that stays until the next action, and a flash on the row that changed.
+let flash = null;  // {table: '#to', id: 2501}
+function notice(ok, html) {
+  const n = $('#notice'); n.className = ok ? 'ok' : 'err';
+  n.querySelector('.msg').innerHTML = (ok ? '✓ ' : '✗ ') + html;
+}
+$('#notice .x').onclick = () => $('#notice').className = '';
+async function action(p, body, okMsg, flashOn) {
+  try {
+    const r = await api(p, body ?? {});
+    notice(true, typeof okMsg === 'function' ? okMsg(r.result) : okMsg);
+    if (flashOn) flash = { table: flashOn[0], id: flashOn[1] ?? r.result };
+    await refresh();
+  } catch (e) {
+    notice(false, `${esc(e.message)} <span class="sub">Nothing was written: the transaction rolled back.</span>`);
+  }
+}
+function table(el, cols, rows, rowCls) {
+  el.innerHTML = '<tr>' + cols.map(c => `<th>${c[0]}</th>`).join('') + '</tr>' +
+    rows.map(r => `<tr data-id="${r.id ?? r.sku}" class="${rowCls ? rowCls(r) : ''}">` + cols.map(c => `<td>${c[1](r)}</td>`).join('') + '</tr>').join('');
+  if (flash && '#' + el.id === flash.table) {
+    const row = el.querySelector(`tr[data-id="${flash.id}"]`);
+    if (row) { row.classList.add('flash'); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); flash = null; }
+  }
+}
+let CATALOG = { products: [] };
+const pname = (sku) => esc((CATALOG.products.find(p => p.sku === sku) || { name: sku }).name);
+const pill = (s) => `<span class="pill ${s}">${s}</span>`;
+const NEXT = {placed: 'mark paid', paid: 'ship', shipped: 'mark delivered'};
+
+async function refresh() {
+  const k = await api('/api/summary');
+  $('#kpis').innerHTML = [['orders, 24h', k.orders_24h], ['revenue, 24h', money(k.revenue_24h)], ['to ship', k.to_ship],
+    ['low stock', k.low_stock], ['open returns', k.open_returns]].map(([l, v]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  const t = document.querySelector('.tab.on').id;
+  if (t === 'orders') table($('#to'), [['#', r => r.id], ['customer', r => esc(r.customer)], ['items', r => esc(r.items)],
+      ['total', r => money(r.total) + (Number(r.refunded_total) ? ` <span class="mono" style="color:var(--txt2)">-${money(r.refunded_total)}</span>` : '')],
+      ['status', r => pill(r.status)], ['created', r => `<span class="mono">${r.created}</span>`],
+      ['', r => (NEXT[r.status] ? `<button class="s" onclick="action('/api/orders/${r.id}/advance', {}, s => 'Order #${r.id} is now ' + s, ['#to', ${r.id}])">${NEXT[r.status]}</button> ` : '') +
+               (['placed', 'paid'].includes(r.status) ? `<button class="s" onclick="action('/api/orders/${r.id}/cancel', {}, 'Order #${r.id} cancelled: its items are back in stock', ['#to', ${r.id}])">cancel</button>` : '')]],
+    await api('/api/orders'));
+  if (t === 'inventory') {
+    table($('#ti'), [['sku', r => `<span class="mono">${r.sku}</span>`], ['product', r => esc(r.name)], ['category', r => r.category],
+      ['on hand', r => `<b>${r.on_hand}</b>`], ['reorder at', r => r.reorder_point], ['on order', r => r.on_order || ''],
+      ['', r => `<button class="s" onclick="action('/api/restocks', {sku: '${r.sku}'}, id => 'Restock order #' + id + ' sent for ${esc(r.name)} (${r.reorder_point * 3} units): see Restock orders below', ['#tr'])">restock</button>`]],
+      await api('/api/inventory'), r => r.low ? 'low' : '');
+    table($('#tr'), [['#', r => r.id], ['product', r => esc(r.name)], ['quantity', r => r.quantity], ['status', r => pill(r.status)],
+      ['created', r => `<span class="mono">${r.created}</span>`],
+      ['', r => r.status === 'requested' ? `<button class="s" onclick="action('/api/restocks/${r.id}/receive', {}, 'Delivery received: ${r.quantity} × ${esc(r.name)} added to stock', ['#ti', '${r.sku}'])">receive</button>` : '']],
+      await api('/api/restocks'));
+  }
+  if (t === 'returns') table($('#tt'), [['#', r => r.id], ['order', r => r.order_id], ['product', r => esc(r.name)], ['qty', r => r.quantity],
+      ['reason', r => r.reason], ['status', r => pill(r.status)], ['created', r => `<span class="mono">${r.created}</span>`],
+      ['', r => r.status === 'requested' ? `<button class="s" onclick="action('/api/returns/${r.id}/refund', {}, 'Return #${r.id} refunded' + ('${r.reason}' === 'damaged' ? ': damaged, so not put back in stock' : ': ${r.quantity} × ${esc(r.name)} back in stock'), ['#tt', ${r.id}])">refund</button>` : '']],
+    await api('/api/returns'));
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === b.dataset.t)); refresh();
+});
+$('#fo').onsubmit = (e) => {
+  e.preventDefault();
+  const sku = $('#op').value, qty = $('#oq').value, p = CATALOG.products.find(x => x.sku === sku);
+  action('/api/orders', {customer_id: $('#oc').value, sku, quantity: qty},
+         id => `Order #${id} placed: ${qty} × ${pname(sku)}, ${money(p.price * qty)}. <span class="sub">Stock taken and order recorded in one transaction.</span>`, ['#to']);
+};
+async function loadDelivered() {
+  const d = await api('/api/orders/delivered');
+  $('#ro').innerHTML = '<option value="">pick a delivered order</option>' +
+    d.map(o => `<option value="${o.id}">#${o.id} ${esc(o.customer)} (${o.created})</option>`).join('');
+}
+$('#ro').onchange = async () => {
+  if (!$('#ro').value) { $('#rs').innerHTML = '<option value="">then an item</option>'; return; }
+  const lines = await api(`/api/orders/${$('#ro').value}/lines`);
+  $('#rs').innerHTML = lines.map(l => `<option value="${l.sku}">${esc(l.name)} (x${l.quantity})</option>`).join('') || '<option value="">no such order</option>';
+};
+$('#fr').onsubmit = (e) => {
+  e.preventDefault();
+  action('/api/returns', {order_id: $('#ro').value, sku: $('#rs').value, quantity: $('#rq').value, reason: $('#rr').value},
+         id => `Return #${id} created for order #${$('#ro').value}: click refund when the parcel is back`, ['#tt']);
+};
+(async () => {
+  const c = await api('/api/catalog'); CATALOG = c;
+  $('#oc').innerHTML = c.customers.map(x => `<option value="${x.id}">#${x.id} ${esc(x.name)} (${esc(x.city)})</option>`).join('');
+  $('#op').innerHTML = c.products.map(x => `<option value="${x.sku}">${esc(x.name)} ${money(x.price)}</option>`).join('');
+  loadDelivered().catch(() => {});
+  refresh(); setInterval(refresh, 10000);
+})();
+</script></body></html>
